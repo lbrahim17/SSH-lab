@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SSH Laboratoriyası</title>
+<meta name="description" content="SSH üzrə interaktiv praktiki laboratoriya: açar yaratma, host açarının yoxlanması, parolsuz giriş, SCP və açar oğurlanması ssenarisi. Tam simulyasiyadır.">
+<meta property="og:title" content="SSH Laboratoriyası">
+<meta property="og:description" content="Brauzerdə SSH əmrlərini təhlükəsiz məşq et: açarlar, fingerprint, MITM, SCP, açarın ləğvi.">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+html{-webkit-text-size-adjust:100%}[hidden]{display:none!important}
+/* Layout: üç sütun — missiyalar | terminal | əlaqə diaqramı. Dar ekranda alt-alta. */
+:root{
+  --bg:#F3F7FA; --surface:#FFFFFF; --surface-2:#E6EEF4; --text:#1B2B45; --muted:#4A5B75;
+  --line:#D3DEE8; --accent:#0B7A68; --accent-fill:#17A08B; --on-accent:#06251F;
+  --warn:#8A5A0A; --warn-fill:#E8A33D; --danger:#B3261E; --ok:#0B7A68;
+  --term-bg:#0A1730; --term-fg:#DCE7F3; --term-dim:#8EA4C2; --term-ok:#4FD1B5; --term-err:#FF8077; --term-warn:#F2B45B; --term-prompt:#5CC8EA;
+  --font-ui:'Roboto',Arial,sans-serif; --font-mono:'JetBrains Mono','Courier New',monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E1F3A; --surface:#14294B; --surface-2:#1B3560; --text:#E6EEF8; --muted:#9FB3CE;
+  --line:#2A4670; --accent:#4FD1B5; --accent-fill:#17A08B; --on-accent:#06251F;
+  --warn:#F2B45B; --warn-fill:#E8A33D; --danger:#FF8077; --ok:#4FD1B5; --term-bg:#071226; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E1F3A; --surface:#14294B; --surface-2:#1B3560; --text:#E6EEF8; --muted:#9FB3CE;
+  --line:#2A4670; --accent:#4FD1B5; --accent-fill:#17A08B; --on-accent:#06251F;
+  --warn:#F2B45B; --warn-fill:#E8A33D; --danger:#FF8077; --ok:#4FD1B5; --term-bg:#071226; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:var(--font-ui);font-size:16px;line-height:1.5;margin:0;
+  padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1360px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
+.eyebrow{font-size:14px;font-weight:700;letter-spacing:.14em;color:var(--accent);margin:0 0 4px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0;text-wrap:balance}
+.stats{display:flex;gap:10px;flex-wrap:wrap}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 14px;min-width:92px}
+.stat b{display:block;font-family:var(--font-mono);font-size:22px;font-variant-numeric:tabular-nums;line-height:1.2}
+.stat span{font-size:13px;color:var(--muted)}
+.sim{margin:0;font-size:14px;color:var(--muted);max-width:90ch}
+.grid{display:grid;grid-template-columns:minmax(260px,320px) minmax(0,1fr) minmax(260px,330px);gap:18px;align-items:start}
+@media (max-width:1120px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0}
+.panel h2{font-size:15px;letter-spacing:.08em;margin:0 0 12px;color:var(--muted);font-weight:700}
+.ms{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.ms li{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;font-size:15px;color:var(--muted)}
+.ms li .dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);flex:none;display:grid;place-items:center;font-size:13px;font-weight:700}
+.ms li.cur{background:var(--surface-2);color:var(--text);font-weight:500}
+.ms li.cur .dot{border-color:var(--accent);color:var(--accent)}
+.ms li.done{color:var(--text)}
+.ms li.done .dot{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
+.bar{height:8px;border-radius:4px;background:var(--surface-2);margin:0 0 14px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent-fill);transition:width .4s}
+.task h3{font-size:20px;margin:0 0 8px;line-height:1.25}
+.task p{margin:0 0 10px}
+.why{font-size:14.5px;color:var(--muted);border-left:3px solid var(--accent-fill);padding-left:12px}
+.note{font-size:14.5px;background:var(--surface-2);border-radius:10px;padding:10px 12px}
+.note code,.task code{font-family:var(--font-mono);font-size:13.5px}
+.chips{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.chip{font-family:var(--font-mono);font-size:13px;text-align:left;background:transparent;color:var(--text);border:1px dashed var(--line);border-radius:8px;padding:7px 10px;cursor:pointer;overflow-wrap:anywhere}
+.chip:hover,.chip:focus-visible{border-color:var(--accent);outline:none}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{font:inherit;font-size:14px;font-weight:500;background:var(--surface-2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:7px 12px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn:focus-visible,.chip:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.pri{background:var(--accent-fill);color:var(--on-accent);border-color:transparent;font-weight:700}
+.hint{margin-top:10px;font-size:14.5px;background:var(--surface-2);border-left:3px solid var(--warn-fill);border-radius:6px;padding:10px 12px}
+.flash{margin-top:10px;font-weight:700;color:var(--ok)}
+/* terminal */
+.term{background:var(--term-bg);border-radius:16px;border:1px solid var(--line);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.term-top{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #1d3358;color:var(--term-dim);font-family:var(--font-mono);font-size:13px}
+.term-top b{color:var(--term-fg);font-weight:500}
+#out{height:min(62vh,560px);min-height:340px;overflow-y:auto;padding:14px;font-family:var(--font-mono);font-size:14px;line-height:1.5;color:var(--term-fg)}
+#out div{white-space:pre-wrap;overflow-wrap:anywhere}
+.l-cmd{color:var(--term-fg)} .l-cmd i{font-style:normal;color:var(--term-prompt)}
+.l-err{color:var(--term-err)} .l-ok{color:var(--term-ok)} .l-warn{color:var(--term-warn)} .l-dim{color:var(--term-dim)}
+.l-sys{color:var(--term-warn);border:1px solid #4a3a1b;border-radius:8px;padding:6px 10px;margin:6px 0}
+form.in{display:flex;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid #1d3358;font-family:var(--font-mono);font-size:14px}
+form.in label{color:var(--term-prompt);white-space:nowrap}
+form.in input{flex:1;min-width:0;background:transparent;border:0;color:var(--term-fg);font:inherit;padding:6px 0}
+form.in input:focus-visible{outline:none}
+.in button{font:inherit;font-size:13px;background:#16305a;color:var(--term-fg);border:1px solid #2b4a7c;border-radius:8px;padding:6px 10px;cursor:pointer}
+/* diagram */
+.node{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg)}
+.node h4{margin:0 0 8px;font-size:15px}
+.kv{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:3px 0}
+.kv span:first-child{color:var(--muted)}
+.pill{font-size:12.5px;font-weight:700;border-radius:999px;padding:2px 10px;background:var(--surface-2);color:var(--muted);white-space:nowrap}
+.pill.on{background:var(--accent-fill);color:var(--on-accent)}
+.pill.bad{background:var(--danger);color:#fff}
+.link{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0;font-size:14px;text-align:center}
+.wire{width:4px;height:44px;border-radius:2px;background:var(--line)}
+.wire.pw{background:repeating-linear-gradient(var(--warn-fill) 0 6px,transparent 6px 12px);animation:flow 1s linear infinite}
+.wire.key{background:repeating-linear-gradient(var(--accent-fill) 0 6px,transparent 6px 12px);animation:flow 1s linear infinite}
+@keyframes flow{to{background-position:0 12px}}
+@media (prefers-reduced-motion:reduce){.wire{animation:none!important}}
+.fp{font-family:var(--font-mono);font-size:12.5px;overflow-wrap:anywhere;margin:2px 0 8px}
+.fp mark{background:var(--warn-fill);color:#2a1a00;border-radius:3px}
+.sub{font-size:13px;color:var(--muted);margin:0 0 8px}
+.res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.res div{background:var(--surface-2);border-radius:12px;padding:10px;text-align:center}
+.res b{display:block;font-family:var(--font-mono);font-size:22px}
+.res span{font-size:13px;color:var(--muted)}
+.recap{margin:8px 0 12px;padding-left:20px}
+.recap li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <p class="eyebrow">ƏMƏLİYYAT: LABORATORİYA SERVERİ</p>
+    <h1>SSH Laboratoriyası</h1>
+  </div>
+  <div class="stats" aria-label="Nəticə göstəriciləri">
+    <div class="stat"><b id="tm">00:00</b><span>vaxt</span></div>
+    <div class="stat"><b id="pg">0/8</b><span>missiya</span></div>
+    <div class="stat"><b id="ht">0</b><span>ipucu</span></div>
+    <div class="stat"><b id="ws">0</b><span>səhv cəhd</span></div>
+  </div>
+</header>
+<p class="sim">Bu tam simulyasiyadır: bütün adlar, ünvanlar, parollar və açarlar uydurmadır. Real əmrləri yalnız öz və ya səlahiyyət verilmiş sistemlərdə icra et.</p>
+
+<div class="grid">
+  <aside class="panel" aria-label="Missiyalar">
+    <h2>MİSSİYALAR</h2>
+    <div class="bar"><i id="bar"></i></div>
+    <ol class="ms" id="ms"></ol>
+  </aside>
+
+  <main style="display:flex;flex-direction:column;gap:18px;min-width:0">
+    <section class="panel task" id="task" aria-live="polite"></section>
+    <section class="term" aria-label="Terminal">
+      <div class="term-top"><span><b id="who">student@laptop</b> · simulyasiya</span><span>help · hint · clear</span></div>
+      <div id="out" role="log" tabindex="0"></div>
+      <form class="in" id="f" autocomplete="off">
+        <label for="inp" id="ps">student@laptop:~$</label>
+        <input id="inp" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Əmr daxil et">
+        <button type="submit">Enter</button>
+      </form>
+    </section>
+  </main>
+
+  <aside style="display:flex;flex-direction:column;gap:18px;min-width:0">
+    <section class="panel" aria-label="Əlaqə diaqramı">
+      <h2>CANLI DİAQRAM</h2>
+      <div id="diag"></div>
+    </section>
+    <section class="panel" aria-label="Etibarlı kanal">
+      <h2>ETİBARLI KANAL · IT VƏRƏQƏSİ</h2>
+      <p class="sub">Serverlərin rəsmi host açarı fingerprint-ləri. Terminalda göstərilən ilə müqayisə et.</p>
+      <div id="trust"></div>
+    </section>
+  </aside>
+</div>
+</div>
+
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const REAL='server.example.edu', FAKE='server-test.example.edu', PW='lab-2026';
+const HOSTS={};
+HOSTS[REAL]={fp:'SHA256:q7Lw3nXe0pVt9cKfJb2mYhZr1aUdG8sNoE4iTxPvC5w',trusted:'SHA256:q7Lw3nXe0pVt9cKfJb2mYhZr1aUdG8sNoE4iTxPvC5w',ip:'198.51.100.10'};
+HOSTS[FAKE]={fp:'SHA256:Zk4vB8hRt2NwQ6yLp0sXcD1mUeJ9aGfT8oIiVnH7YqE',trusted:'SHA256:Zk4vB8hRt2NwQ6yLp0sXcD1mUeJ9aGfT3oIiVnH7YqE',ip:'198.51.100.44'};
+
+const MISSIONS=[
+ {t:'Açar cütü yarat',ev:'keygen',
+  task:'Noutbukunda Ed25519 açar cütü yarat və gizli açarı parol ifadəsi (passphrase) ilə qoru.',
+  why:'Gizli açar cihazından çıxmır. Parol ifadəsi noutbuk itsə belə açarı qoruyur.',
+  chips:['ssh-keygen -t ed25519 -C "student@example.edu"'],
+  hint:'Fayl yerini soruşanda Enter bas. Parol ifadəsi ən azı 8 simvol olsun və yadında saxla: sonra lazım olacaq.'},
+ {t:'Serverin host açarını yoxla',ev:'login_password',
+  task:'İlk dəfə '+REAL+' serverinə qoşul. Terminaldakı fingerprint-i sağdakı IT vərəqəsi ilə müqayisə et, uyğundursa yes yaz, sonra parolla daxil ol.',
+  why:'Host açarı serverin kimliyini təsdiqləyir. İlk qoşulmada fingerprint başqa etibarlı kanaldan yoxlanır, yoxsa hücumçu arada dura bilər.',
+  chips:['ssh student@'+REAL],
+  hint:'Laboratoriya parolu: '+PW+' (uydurmadır). Daxil olduqdan sonra exit yaz və noutbuka qayıt.'},
+ {t:'Saxta serveri tanı',ev:'mitm_refused',
+  task:'IT yeni test serveri '+FAKE+' elan edib. Ona qoşulmağa çalış və fingerprint-i vərəqə ilə diqqətlə müqayisə et. Uyğun deyilsə qoşulma.',
+  why:'Fingerprint dəyişikdirsə, bu ya başqa serverdir, ya da MITM hücumudur. Belə halda qoşulmaq olmaz.',
+  chips:['ssh student@'+FAKE],
+  hint:'Sağ paneldə "Fərqləri göstər" düyməsi var. Fərq varsa no yaz.'},
+ {t:'Açıq açarı serverə yüklə',ev:'key_copied',
+  task:'Açıq açarını '+REAL+' serverinin authorized_keys faylına əlavə et. Bu addımda server parolu lazımdır.',
+  why:'Server yalnız açıq açarı saxlayır. Gizli açar sənin cihazında qalır, buna görə server oğurlansa da giriş açarın ələ keçmir.',
+  chips:['ssh-copy-id student@'+REAL],
+  hint:'Parol: '+PW+'. Əmr açıq açarı serverin authorized_keys faylına yazır.'},
+ {t:'Açarla daxil ol',ev:'key_login',
+  task:'İndi serverə yenidən qoş. Bu dəfə server parol yox, açar sübutu istəməlidir. Parol ifadəsini daxil et.',
+  why:'Server imzalanmış sorğu göndərir, sən gizli açarınla imzalayırsan. Gizli açar şəbəkəyə çıxmır.',
+  chips:['ssh student@'+REAL],
+  hint:'Terminal "Enter passphrase for key" soruşmalıdır. Bu, 1-ci missiyada qoyduğun parol ifadəsidir. Sonra exit yaz.'},
+ {t:'Faylı serverə göndər',ev:'scp_done',
+  task:'hesabat.txt faylını SCP ilə serverin ana qovluğuna göndər.',
+  why:'SCP və SFTP də SSH kanalı üzərindən işləyir, yəni fayl da şifrələnmiş gedir.',
+  chips:['scp hesabat.txt student@'+REAL+':~/'],
+  hint:'Əvvəlcə noutbukda olduğundan əmin ol (prompt student@laptop olmalıdır).'},
+ {t:'Naməlum hesabı blokla',ev:'denied',
+  task:'Açarı olmayan "intern" hesabından serverə girməyə çalış. Giriş niyə rədd edildiyini terminalda oxu.',
+  why:'Server yalnız authorized_keys faylındakı açarlara icazə verir. Açarı olmayan hesab parolla da girə bilmir.',
+  chips:['ssh intern@'+REAL],
+  hint:'Nəticədə "Permission denied (publickey)" görməlisən.'},
+ {t:'Açar oğurlanıb: müdaxilə et',ev:null,
+  task:'Gecə 03:12-də noutbuk oğurlanıb və açarının nüsxəsi ilə kimsə serverdədir. Serverə daxil ol, şübhəli girişi tap, açarı ləğv et, sonra noutbukda yeni açar cütü yarat. Kampus şəbəkəsi 192.168.10.0/24-dür.',
+  why:'Kompromisdə açarın etibarı dərhal ləğv edilir, jurnallar yoxlanır və açar rotasiya olunur. Bunlar birlikdə aparılmalıdır.',
+  chips:['ssh student@'+REAL,'last','who','revoke-key stolen-laptop','ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_2026'],
+  hint:'Serverdə last və who ilə kampusdan kənar IP-ni tap. revoke-key açarı və sessiyanı bağlayır. Yeni açarı serverdən çıxıb noutbukda yarat.'}
+];
+
+const S={};
+function reset(){
+  Object.assign(S,{step:0,t0:0,hints:0,wrong:0,mode:null,host:'laptop',link:'none',
+   keys:{pub:false,pass:null,fp:null},known:{},keyCopied:false,authorized:['admin@lab'],
+   incident:false,stolen:true,sub:{last:false,who:false,revoke:false,rot:false},
+   lastShown:null,compare:false,hintShown:false,finished:false,flash:'',busy:false,hist:[],hi:0});
+  $('#out').innerHTML='';
+  out('SSH Laboratoriyasına xoş gəldin. Missiyanı solda oxu, əmrləri aşağıda yaz.','l-dim');
+  out('Kömək üçün help, ipucu üçün hint yaz. Ənənəvi əmrlərin yerinə sağdakı qutuları da istifadə edə bilərsən.','l-dim');
+  renderAll();
+}
+function out(t,c){const d=document.createElement('div');if(c)d.className=c;d.textContent=t;const o=$('#out');o.appendChild(d);o.scrollTop=o.scrollHeight}
+const err=t=>out(t,'l-err'), ok=t=>out(t,'l-ok'), warn=t=>out(t,'l-warn');
+function sys(t){out(t,'l-sys')}
+function promptStr(){return S.host==='laptop'?'student@laptop:~$':'student@server:~$'}
+function echo(line,secret){const d=document.createElement('div');d.className='l-cmd';const i=document.createElement('i');i.textContent=promptStr()+' ';d.appendChild(i);d.appendChild(document.createTextNode(line));$('#out').appendChild(d)}
+
+/* ---------- timer ---------- */
+setInterval(()=>{if(!S.t0||S.finished)return;const s=Math.floor((Date.now()-S.t0)/1000);$('#tm').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},500);
+
+/* ---------- prompting ---------- */
+function ask(prompt,secret,handler){
+  S.mode={prompt,secret,handler};
+  if(!secret) out(prompt,'l-dim'); else out(prompt,'l-dim');
+  const i=$('#inp');i.type=secret?'password':'text';$('#ps').textContent=secret?'🔑':'›';i.value='';i.focus();
+}
+function endMode(){S.mode=null;const i=$('#inp');i.type='text';$('#ps').textContent=promptStr();}
+
+$('#f').addEventListener('submit',e=>{
+  e.preventDefault();
+  const i=$('#inp');const v=i.value;i.value='';
+  if(!S.t0&&!S.finished)S.t0=Date.now();
+  if(S.mode){const m=S.mode;endMode();if(m.secret)out('','l-dim');else{const d=document.createElement('div');d.className='l-cmd';d.textContent=v;$('#out').appendChild(d)}m.handler(v.trim());renderAll();i.focus();return}
+  echo(v);
+  if(v.trim()){S.hist.push(v);S.hi=S.hist.length}
+  run(v);renderAll();i.focus();
+});
+$('#inp').addEventListener('keydown',e=>{
+  if(S.mode)return;
+  if(e.key==='ArrowUp'&&S.hist.length){S.hi=Math.max(0,S.hi-1);e.target.value=S.hist[S.hi];e.preventDefault()}
+  if(e.key==='ArrowDown'&&S.hist.length){S.hi=Math.min(S.hist.length,S.hi+1);e.target.value=S.hist[S.hi]||'';e.preventDefault()}
+});
+
+/* ---------- events & progress ---------- */
+function ev(name){
+  if(S.finished)return;
+  const m=MISSIONS[S.step];
+  if(S.step===7){
+    if(name in S.sub)S.sub[name]=true;
+    if(S.sub.last&&S.sub.who&&S.sub.revoke&&S.sub.rot)complete();
+    return;
+  }
+  if(m&&m.ev===name)complete();
+}
+function complete(){
+  if(S.busy)return;S.busy=true;
+  S.flash='Missiya tamamlandı. Əla!';ok('✔ '+MISSIONS[S.step].t+' tamamlandı');renderAll();
+  setTimeout(()=>{
+    S.step++;S.flash='';S.hintShown=false;S.busy=false;
+    if(S.step>=MISSIONS.length){S.finished=true;S.step=MISSIONS.length}
+    else onEnter();
+    renderAll();
+  },1300);
+}
+function onEnter(){
+  if(S.step===7){
+    S.incident=true;S.stolen=true;
+    if(!S.authorized.includes('student@stolen-laptop'))S.authorized.push('student@stolen-laptop');
+    sys('[SİSTEM] 03:12 · Bildiriş: student hesabının noutbuku oğurlanıb. Serverdə naməlum sessiya var.');
+  }
+}
+function showHint(){S.hints++;S.hintShown=true;renderAll()}
+
+/* ---------- commands ---------- */
+function run(line){
+  const p=line.trim().split(/\s+/).filter(Boolean);if(!p.length)return;
+  const c=p[0];
+  if(c==='clear'){$('#out').innerHTML='';return}
+  if(c==='hint'){showHint();out('İpucu sol panelə yazıldı.','l-dim');return}
+  if(c==='help'){
+    out(S.host==='laptop'
+      ?'Noutbuk əmrləri: ssh-keygen, ssh, ssh-copy-id, scp, ls, cat, hint, clear'
+      :'Server əmrləri: whoami, hostname, ls, cat ~/.ssh/authorized_keys, last, who, revoke-key <ad>, exit','l-dim');return}
+  S.host==='server'?serverCmd(c,p):laptopCmd(c,p,line);
+}
+function rand(n){const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';let s='';for(let i=0;i<n;i++)s+=a[Math.floor(Math.random()*a.length)];return s}
+function randomart(){
+  const rows=['+--[ED25519 256]--+'];const ch=' .o+=*BOX@%&#/^SE';
+  for(let r=0;r<9;r++){let s='';for(let c=0;c<17;c++){s+=ch[Math.floor(Math.random()*Math.random()*ch.length)]}rows.push('|'+s+'|')}
+  rows.push('+----[SHA256]-----+');return rows.join('\n');
+}
+function laptopCmd(c,p,line){
+  if(c==='ls'){
+    const a=p.slice(1).join(' ');
+    if(a.includes('.ssh')){
+      const f=[];if(S.keys.pub){f.push('id_ed25519','id_ed25519.pub')}if(Object.keys(S.known).length)f.push('known_hosts');
+      f.length?out(f.join('   ')):out('(boşdur)','l-dim');
+    } else out('Downloads   hesabat.txt   '+(S.keys.pub?'':''),'l-dim');
+    return}
+  if(c==='cat'){
+    const a=p[1]||'';
+    if(a.endsWith('id_ed25519.pub')){S.keys.pub?out('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI'+S.keys.fp.slice(7,31)+'… student@example.edu'):err('cat: '+a+': No such file or directory');return}
+    if(a.endsWith('id_ed25519')){S.keys.pub?warn('-----BEGIN OPENSSH PRIVATE KEY-----\n(məzmun göstərilmir)\nGizli açar heç vaxt paylaşılmır, mesajla göndərilmir, buluda yüklənmir.'):err('cat: '+a+': No such file or directory');return}
+    if(a.endsWith('known_hosts')){const k=Object.keys(S.known);k.length?k.forEach(h=>out(h+' ssh-ed25519 AAAAC3NzaC1lZDI1NTE5…')):err('cat: '+a+': No such file or directory');return}
+    if(a==='hesabat.txt'){out('Həftəlik hesabat: serverlər normal işləyir.');return}
+    err('cat: '+(a||'?')+': No such file or directory');return}
+  if(c==='ssh-keygen')return keygen(p);
+  if(c==='ssh-copy-id'){
+    const t=(p.find(x=>x.includes('@'))||'');const [u,h]=t.split('@');
+    if(!t)return err('Usage: ssh-copy-id user@host');
+    if(!S.keys.pub)return err('/usr/bin/ssh-copy-id: ERROR: No identities found. Əvvəlcə ssh-keygen ilə açar cütü yarat.');
+    return connect(u,h,'copyid');}
+  if(c==='scp'){
+    const args=p.slice(1).filter(x=>!x.startsWith('-'));
+    if(args.length<2)return err('usage: scp file user@host:path');
+    const file=args[0],m=args[1].match(/^([\w.-]+)@([\w.-]+):(.*)$/);
+    if(!m)return err('scp: hədəf user@host:yol formasında olmalıdır');
+    if(file!=='hesabat.txt')return err('scp: '+file+': No such file or directory');
+    return connect(m[1],m[2],'scp');}
+  if(c==='ssh'){
+    const t=p.slice(1).find(x=>!x.startsWith('-')&&x.includes('@'));
+    if(!t)return err('usage: ssh user@host');
+    const [u,h]=t.split('@');return connect(u,h,'ssh');}
+  if(c==='exit'||c==='logout'){out('Noutbuk terminalıdır. Bağlanmaq üçün ssh istifadə et.','l-dim');return}
+  err(c+': command not found. help yaz.');
+}
+
+function keygen(p){
+  const fi=p.indexOf('-f');const fname=fi>0?p[fi+1]:null;
+  if(!p.includes('ed25519')&&!fname&&!p.includes('-t')){out('Bu laboratoriyada Ed25519 istifadə olunur: ssh-keygen -t ed25519 -C "student@example.edu"','l-dim');return}
+  if(p.includes('-t')&&!p.includes('ed25519')){warn('Bu laboratoriya yalnız ed25519 üçündür. Müasir və qısa açardır.');return}
+  if(fname&&!/id_ed25519$/.test(fname)){
+    if(!S.keys.pub)return err('Əvvəlcə əsas açarı yarat.');
+    out('Generating public/private ed25519 key pair.');
+    ok('Your identification has been saved in '+fname);ok('Your public key has been saved in '+fname+'.pub');
+    out('The key fingerprint is:\nSHA256:'+rand(43)+' student@example.edu');
+    ev('rot');return}
+  if(S.keys.pub){out('/home/student/.ssh/id_ed25519 already exists.\nOverwrite (y/n)? n','l-dim');out('Mövcud açarı üstünə yazma. Yeni açar üçün -f ilə başqa ad ver.','l-dim');return}
+  out('Generating public/private ed25519 key pair.');
+  ask('Enter file in which to save the key (/home/student/.ssh/id_ed25519): ',false,()=>{
+    const first=()=>ask('Enter passphrase (empty for no passphrase): ',true,v=>{
+      if(v.length<8){warn(v.length===0?'Parolsuz açar riskli: noutbuku götürən serverə girə bilər. Ən az 8 simvol seç.':'Parol ifadəsi çox qısadır. Ən az 8 simvol seç.');S.wrong+=0;first();return}
+      ask('Enter same passphrase again: ',true,v2=>{
+        if(v2!==v){err('Passphrases do not match.  Try again.');S.wrong++;first();return}
+        S.keys.pub=true;S.keys.pass=v;S.keys.fp='SHA256:'+rand(43);
+        ok('Your identification has been saved in /home/student/.ssh/id_ed25519');
+        ok('Your public key has been saved in /home/student/.ssh/id_ed25519.pub');
+        out('The key fingerprint is:\n'+S.keys.fp+' student@example.edu');
+        out(randomart(),'l-dim');
+        ev('keygen');renderAll();
+      });
+    });first();
+  });
+}
+
+function connect(user,host,purpose){
+  const h=HOSTS[host];
+  if(!h)return err('ssh: Could not resolve hostname '+host+': Name or service not known');
+  if(!S.known[host])return hostPrompt(user,host,purpose);
+  authenticate(user,host,purpose);
+}
+function hostPrompt(user,host,purpose){
+  const h=HOSTS[host];
+  S.lastShown={host,fp:h.fp};S.compare=false;
+  out("The authenticity of host '"+host+" ("+h.ip+")' can't be established.");
+  out('ED25519 key fingerprint is '+h.fp+'.');
+  out('This key is not known by any other names.');
+  const again=()=>ask('Are you sure you want to continue connecting (yes/no/[fingerprint])? ',false,v=>{
+    const accept=v==='yes'||v===h.fp, refuse=v==='no'||(v.startsWith('SHA256:')&&v!==h.fp);
+    if(refuse){err('Host key verification failed.');if(host===FAKE){ok('✔ Düzgün qərar: fingerprint vərəqədəkinə uyğun gəlmir, qoşulmadın.');ev('mitm_refused')}return}
+    if(!accept){out("Please type 'yes', 'no' or the fingerprint",'l-dim');again();return}
+    if(h.fp!==h.trusted){
+      S.wrong++;
+      err('Warning: Permanently added \''+host+'\' to the list of known hosts.');
+      sys('[SİMULYASİYA] Fingerprint vərəqədəkindən fərqli idi, sən isə qəbul etdin. Bu, hücumçunun serveri ola bilərdi (MITM): parolunu o oxuyacaqdı. Fərqi sağdakı müqayisə ilə tap və bu dəfə no yaz.');
+      return}
+    S.known[host]=true;
+    warn("Warning: Permanently added '"+host+"' (ED25519) to the list of known hosts.");
+    authenticate(user,host,purpose);renderAll();
+  });again();
+}
+function authenticate(user,host,purpose){
+  if(host!==REAL)return err(user+'@'+host+': Permission denied');
+  if(user!=='student'){out(user+'@'+host+': Permission denied (publickey).','l-err');ev('denied');return}
+  const useKey=purpose!=='copyid'&&S.keyCopied&&S.keys.pub;
+  let tries=0;
+  const fail=()=>{
+    S.wrong++;tries++;
+    if(tries>=3){err(user+'@'+host+': Permission denied ('+(useKey?'publickey':'publickey,password')+').');return}
+    err('Permission denied, please try again.');tryAsk();
+  };
+  const tryAsk=()=>{
+    if(useKey)ask("Enter passphrase for key '/home/student/.ssh/id_ed25519': ",true,v=>v===S.keys.pass?success('key'):fail());
+    else ask(user+'@'+host+"'s password: ",true,v=>v===PW?success('password'):fail());
+  };
+  const success=m=>{
+    if(purpose==='ssh'){
+      S.host='server';S.link=m;
+      out('Welcome to Ubuntu 24.04 LTS (lab-server)');
+      out('Last login: Mon Nov 30 09:12:41 2026 from 192.168.10.25','l-dim');
+      ok(m==='key'?'Açar sübutu qəbul edildi. Parol göndərilmədi.':'Parol qəbul edildi.');
+      ev(m==='key'?'key_login':'login_password');
+    }else if(purpose==='scp'){
+      out('hesabat.txt                          100% 4096     1.8MB/s   00:00');
+      ok('Fayl şifrələnmiş SSH kanalı ilə göndərildi.');ev('scp_done');
+    }else{
+      out('Number of key(s) added: 1');
+      ok('Now try logging into the machine, with:   "ssh \'student@'+host+'\'"');
+      S.keyCopied=true;if(!S.authorized.includes('student@example.edu'))S.authorized.push('student@example.edu');
+      ev('key_copied');
+    }
+    renderAll();
+  };
+  tryAsk();
+}
+
+function serverCmd(c,p){
+  if(c==='exit'||c==='logout'){out('logout\nConnection to '+REAL+' closed.');S.host='laptop';S.link='none';return}
+  if(c==='whoami')return out('student');
+  if(c==='hostname')return out('lab-server');
+  if(c==='pwd')return out('/home/student');
+  if(c==='ls')return out(S.step>5?'Documents   hesabat.txt':'Documents');
+  if(c==='cat'&&(p[1]||'').endsWith('authorized_keys')){
+    S.authorized.forEach(a=>out('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI'+rand(20)+'… '+a));return}
+  if(c==='last'){
+    out('student  pts/0   192.168.10.25   Mon Nov 30 10:14   still logged in');
+    if(S.incident&&S.stolen)out('student  pts/3   203.0.113.77    Mon Nov 30 03:12   still logged in');
+    out('student  pts/1   192.168.10.25   Sun Nov 29 18:02 - 18:40  (00:38)');
+    ev('last');return}
+  if(c==='who'){
+    out('student  pts/0   2026-11-30 10:14 (192.168.10.25)');
+    if(S.incident&&S.stolen)out('student  pts/3   2026-11-30 03:12 (203.0.113.77)');
+    ev('who');return}
+  if(c==='revoke-key'){
+    const n=p[1];if(!n)return err('Laboratoriya köməkçisi: revoke-key <açarın adı>');
+    const idx=S.authorized.findIndex(a=>a.includes(n));
+    if(idx<0)return err('Açar tapılmadı. cat ~/.ssh/authorized_keys ilə siyahıya bax.');
+    const k=S.authorized[idx];
+    if(k==='student@example.edu'||k==='admin@lab'){S.wrong++;return err('Bu sənin öz (qanuni) açarındır. Oğurlanmış açarı tap.')}
+    S.authorized.splice(idx,1);S.stolen=false;
+    ok('Açar ləğv edildi: '+k);ok('203.0.113.77 sessiyası bağlandı (pts/3).');
+    ev('revoke');return}
+  err(c+': command not found. help yaz.');
+}
+
+/* ---------- render ---------- */
+function renderAll(){renderMissions();renderTask();renderDiag();renderTrust();
+  $('#pg').textContent=Math.min(S.step,8)+'/8';$('#ht').textContent=S.hints;$('#ws').textContent=S.wrong;
+  $('#bar').style.width=(Math.min(S.step,8)/8*100)+'%';
+  $('#who').textContent=S.host==='laptop'?'student@laptop':'student@lab-server';
+  if(!S.mode)$('#ps').textContent=promptStr();}
+function renderMissions(){
+  $('#ms').innerHTML=MISSIONS.map((m,i)=>{
+    const d=i<S.step,c=i===S.step&&!S.finished;
+    return '<li class="'+(d?'done':c?'cur':'')+'"><span class="dot">'+(d?'✓':(i+1))+'</span><span>'+m.t+'</span></li>';}).join('');
+}
+function renderTask(){
+  const el=$('#task');
+  if(S.finished){
+    const s=S.t0?Math.floor((Date.now()-S.t0)/1000):0;
+    el.innerHTML='<h3>Laboratoriya tamamlandı</h3>'
+     +'<div class="res"><div><b>'+String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')+'</b><span>vaxt</span></div><div><b>'+S.hints+'</b><span>ipucu</span></div><div><b>'+S.wrong+'</b><span>səhv cəhd</span></div></div>'
+     +'<p>Nəzəriyyədə oxuduqlarını praktikada etdin:</p><ul class="recap">'
+     +'<li>Açar cütü yaratdın, gizli açarı parol ifadəsi ilə qorudun.</li>'
+     +'<li>Host açarının fingerprint-ini etibarlı kanalla müqayisə edib saxta serveri tanıdın.</li>'
+     +'<li>Açıq açarı authorized_keys faylına yazıb parolsuz giriş qurdun.</li>'
+     +'<li>Faylı SCP ilə şifrələnmiş göndərdin, naməlum hesabın girişini bloklanmış gördün.</li>'
+     +'<li>Açar oğurlananda jurnalı yoxlayıb açarı ləğv etdin və yenisini yaratdın.</li></ul>'
+     +'<div class="row"><button class="btn pri" id="again">Yenidən başla</button></div>';
+    $('#again').onclick=()=>{reset();$('#inp').focus()};return;
+  }
+  const m=MISSIONS[S.step];
+  let extra='';
+  if(S.step===7){
+    const L=(k,t)=>'<li>'+(S.sub[k]?'✓ ':'○ ')+t+'</li>';
+    extra='<ul class="recap">'+L('last','Giriş jurnalına bax (last)')+L('who','Aktiv sessiyaları gör (who)')+L('revoke','Oğurlanmış açarı ləğv et (revoke-key)')+L('rot','Noutbukda yeni açar cütü yarat')+'</ul>';
+  }
+  el.innerHTML='<h3>Missiya '+(S.step+1)+'. '+m.t+'</h3><p>'+m.task+'</p>'+extra
+   +'<p class="why"><b>Niyə?</b> '+m.why+'</p>'
+   +'<div class="chips" aria-label="Nümunə əmrlər">'+m.chips.map(c=>'<button type="button" class="chip">'+c.replace(/</g,'&lt;')+'</button>').join('')+'</div>'
+   +'<div class="row"><button class="btn" id="hb" type="button">İpucu al</button></div>'
+   +(S.hintShown?'<div class="hint">'+m.hint+'</div>':'')
+   +(S.flash?'<div class="flash">✔ '+S.flash+'</div>':'');
+  el.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{const i=$('#inp');if(S.mode)return;i.value=b.textContent;i.focus()});
+  $('#hb').onclick=showHint;
+}
+function pill(t,on,bad){return '<span class="pill'+(on?' on':'')+(bad?' bad':'')+'">'+t+'</span>'}
+function renderDiag(){
+  const link=S.link==='key'?['key','Açarla: imzalanmış autentifikasiya']:S.link==='password'?['pw','Parolla (zəif yol)']:['','Bağlantı yoxdur'];
+  const sess=(S.host==='server'?1:0)+(S.incident&&S.stolen?1:0);
+  $('#diag').innerHTML=
+   '<div class="node"><h4>Noutbuk (student)</h4>'
+   +'<div class="kv"><span>Gizli açar</span>'+pill(S.keys.pub?'var, parollu':'yoxdur',S.keys.pub)+'</div>'
+   +'<div class="kv"><span>Açıq açar</span>'+pill(S.keys.pub?'var':'yoxdur',S.keys.pub)+'</div>'
+   +'<div class="kv"><span>known_hosts</span>'+pill(String(Object.keys(S.known).length),Object.keys(S.known).length>0)+'</div></div>'
+   +'<div class="link"><div class="wire '+link[0]+'"></div><span>'+link[1]+'</span></div>'
+   +'<div class="node"><h4>'+REAL+'</h4>'
+   +'<div class="kv"><span>authorized_keys</span>'+pill(String(S.authorized.length))+'</div>'
+   +'<div class="kv"><span>Aktiv sessiya</span>'+pill(String(sess),false,S.incident&&S.stolen)+'</div>'
+   +'<div class="kv"><span>Açarınız serverdə</span>'+pill(S.keyCopied?'bəli':'xeyr',S.keyCopied)+'</div></div>';
+}
+function diff(a,b){let s='';for(let i=0;i<a.length;i++){const ch=a[i].replace(/&/g,'&amp;').replace(/</g,'&lt;');s+=(a[i]!==b[i])?'<mark>'+ch+'</mark>':ch}return s}
+function renderTrust(){
+  let h='';
+  [REAL,FAKE].forEach(k=>{h+='<div class="sub"><b>'+k+'</b></div><div class="fp">'+HOSTS[k].trusted+'</div>'});
+  if(S.lastShown){
+    const t=HOSTS[S.lastShown.host].trusted,f=S.lastShown.fp;
+    h+='<div class="sub"><b>Terminalda göstərilən ('+S.lastShown.host+')</b></div>'
+     +'<div class="fp">'+(S.compare?diff(f,t):f)+'</div>'
+     +'<div class="row"><button class="btn" id="cmp" type="button">'+(S.compare?'Gizlət':'Fərqləri göstər')+'</button></div>'
+     +(S.compare?'<p class="sub" style="margin-top:8px">'+(f===t?'Tam uyğundur.':'Sarı simvollar fərqlidir: bu server vərəqədəki ilə eyni deyil.')+'</p>':'');
+  }
+  $('#trust').innerHTML=h;
+  const b=$('#cmp');if(b)b.onclick=()=>{S.compare=!S.compare;renderTrust()};
+}
+
+reset();
+})();
+</script>
+</body>
+</html>
